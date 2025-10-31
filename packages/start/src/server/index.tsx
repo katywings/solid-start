@@ -1,6 +1,7 @@
 export { getServerFunctionMeta } from "../shared/serverFunction.ts";
-export { StartServer } from "./StartServer.tsx";
 export { createHandler } from "./handler.ts";
+export { defineRequestHandler } from "./requestHandler.ts";
+export { StartServer } from "./StartServer.tsx";
 
 /**
  * Checks if user has set a redirect status in the response.

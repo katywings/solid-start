@@ -1,7 +1,6 @@
 import { MetaProvider, Title } from "@solidjs/meta";
-import { Router } from "@solidjs/router";
-import { FileRoutes } from "@solidjs/start/router";
-import { Suspense } from "solid-js";
+import { Route, Router } from "@solidjs/router";
+import { Suspense, lazy } from "solid-js";
 import "./app.css";
 
 export default function App() {
@@ -16,7 +15,9 @@ export default function App() {
         </MetaProvider>
       )}
     >
-      <FileRoutes />
+      <Route path="/" component={lazy(() => import("./routes/index"))} />
+      <Route path="/about" component={lazy(() => import("./routes/about"))} />
+      <Route path="*404" component={lazy(() => import("./routes/[...404]"))} />
     </Router>
   );
 }

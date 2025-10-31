@@ -1,8 +1,8 @@
 import { PluginOption } from "vite";
 
+import { findStylesInModuleGraph } from "../server/collect-styles.ts";
 import { VIRTUAL_MODULES } from "./constants.ts";
 import { SolidStartOptions } from "./index.ts";
-import { findStylesInModuleGraph } from "../server/collect-styles.ts";
 
 export function manifest(start: SolidStartOptions): PluginOption {
   return {
@@ -27,10 +27,6 @@ export function manifest(start: SolidStartOptions): PluginOption {
 								.pathname,
 						);
 			}
-			if (id === VIRTUAL_MODULES.middleware) {
-				if (start.middleware) return await this.resolve(start.middleware);
-				return `\0${VIRTUAL_MODULES.middleware}`;
-			}
 		},
 		async load(id) {
 			if (id === `\0${VIRTUAL_MODULES.clientViteManifest}`) {
@@ -48,9 +44,7 @@ export function manifest(start: SolidStartOptions): PluginOption {
 					);
 				}
 				return `export const clientViteManifest = ${JSON.stringify(clientViteManifest)};`;
-			} else if (id === `\0${VIRTUAL_MODULES.middleware}`)
-				return "export default {};";
-			else if (id.startsWith("/@manifest")) {
+			} else if (id.startsWith("/@manifest")) {
         if (this.environment.mode !== "dev") throw new Error("@manifest queries are only allowed in dev");
 
 				const [path, query] = id.split("?");
@@ -78,6 +72,19 @@ export function manifest(start: SolidStartOptions): PluginOption {
 							"data-vite-ref": "0",
 						},
 						children: () => import("${value}?inline").then(mod => mod.default),
+					}`);
+
+					const cssLinkAssets = Object.entries(styles).map(([key, value]) => `{
+						tag: "link",
+						attrs: {
+							href: "${value}",
+							rel: "stylesheet",
+							type: "text/css",
+							key: "${key}",
+							"data-vite-dev-id": "${key}",
+							"data-vite-ref": "0",
+						},
+						children: () => "",
 					}`);
 
 					return `export default [${cssAssets.join(",")}]`;

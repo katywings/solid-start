@@ -6,7 +6,6 @@ export const VIRTUAL_MODULES = {
   clientViteManifest: "solid-start:client-vite-manifest",
   getClientManifest: "solid-start:get-client-manifest",
   getManifest: "solid-start:get-manifest",
-  middleware: "solid-start:middleware",
   serverFnManifest: "solidstart:server-fn-manifest",
   clientEntry: "solid-start:client-entry",
   serverEntry: "solid-start:server-entry",

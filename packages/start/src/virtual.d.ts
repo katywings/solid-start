@@ -20,8 +20,3 @@ declare module "solid-start:get-manifest" {
 declare module "solid-start:app" {
 	export default App as import("solid-js").Component;
 }
-
-declare module "solid-start:middleware" {
-	type MaybeArray<T> = T | Array<T>;
-	export default Middleware as import("h3").Middleware[];
-}
