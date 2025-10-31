@@ -1,21 +1,14 @@
-import middleware from "solid-start:middleware";
-import { defineHandler, getCookie, H3, type H3Event, redirect, setCookie } from "h3";
+import { getCookie, type H3Event, redirect, setCookie } from "h3";
 import { join } from "pathe";
 import type { JSX } from "solid-js";
 import { sharedConfig } from "solid-js";
-import { getRequestEvent, renderToStream, renderToString } from "solid-js/web";
-import { provideRequestEvent } from "solid-js/web/storage";
-
-import { createRoutes } from "../router.tsx";
-import { getFetchEvent } from "./fetchEvent.ts";
+import { renderToStream, renderToString, RequestEvent } from "solid-js/web";
 import { getSsrManifest } from "./manifest/ssr-manifest.ts";
-import { matchAPIRoute } from "./routes.ts";
 import { handleServerFunction } from "./server-functions-handler.ts";
 import type {
-	APIEvent,
 	FetchEvent,
 	HandlerOptions,
-	PageEvent,
+	PageEvent
 } from "./types.ts";
 import { getExpectedRedirectStatus } from "./util.ts";
 
@@ -28,116 +21,83 @@ export function createBaseHandler(
 		| HandlerOptions
 		| ((context: PageEvent) => HandlerOptions | Promise<HandlerOptions>) = {},
 ) {
-	const handler = defineHandler({
-		middleware,
-		handler: async (e: H3Event) => {
-			const event = getRequestEvent()!;
-			const url = new URL(event.request.url);
-			const pathname = url.pathname;
+	return async (event: RequestEvent) => {
+		const e = event.nativeEvent;
+		const url = new URL(event.request.url);
+		const pathname = url.pathname;
 
-			const serverFunctionTest = join("/", SERVER_FN_BASE);
-			if (pathname.startsWith(serverFunctionTest)) {
-				const serverFnResponse = await handleServerFunction(e);
+		const serverFunctionTest = join("/", SERVER_FN_BASE);
+		if (pathname.startsWith(serverFunctionTest)) {
+			const serverFnResponse = await handleServerFunction(e);
 
-				if (serverFnResponse instanceof Response) return serverFnResponse;
+			if (serverFnResponse instanceof Response) return serverFnResponse;
 
-				return new Response(serverFnResponse as any, {
-					headers: e.res.headers,
-				});
-			}
+			return new Response(serverFnResponse as any, {
+				headers: e.res.headers,
+			});
+		}
 
-			const match = matchAPIRoute(pathname, event.request.method);
-			if (match) {
-				const mod = await match.handler.import();
-				const fn =
-					event.request.method === "HEAD"
-						? mod["HEAD"] || mod["GET"]
-						: mod[event.request.method];
-				(event as APIEvent).params = match.params || {};
-				// @ts-expect-error
-				sharedConfig.context = { event };
-				const res = await fn!(event);
-				if (res !== undefined) return res;
-				if (event.request.method !== "GET") {
-					throw new Error(
-						`API handler for ${event.request.method} "${event.request.url}" did not return a response.`,
-					);
-				}
-				if (!match.isPage) return;
-			}
+		const context = await createPageEvent(event);
 
-			const context = await createPageEvent(event);
+		const resolvedOptions =
+			typeof options === "function" ? await options(context) : { ...options };
+		const mode = resolvedOptions.mode || "stream";
+		if (resolvedOptions.nonce) context.nonce = resolvedOptions.nonce;
 
-			const resolvedOptions =
-				typeof options === "function" ? await options(context) : { ...options };
-			const mode = resolvedOptions.mode || "stream";
-			if (resolvedOptions.nonce) context.nonce = resolvedOptions.nonce;
-
-			if (mode === "sync" || !import.meta.env.START_SSR) {
-				const html = renderToString(() => {
-					(sharedConfig.context as any).event = context;
-					return fn(context);
-				});
-				context.complete = true;
-
-				if (context.response && context.response.headers.get("Location")) {
-          const status = getExpectedRedirectStatus(context.response);
-          return redirect(context.response.headers.get("Location")!, status);
-        }
-
-				return html;
-			}
-
-			if (resolvedOptions.onCompleteAll) {
-        const og = resolvedOptions.onCompleteAll;
-        resolvedOptions.onCompleteAll = options => {
-          handleStreamCompleteRedirect(context)(options);
-          og(options);
-        };
-      } else resolvedOptions.onCompleteAll = handleStreamCompleteRedirect(context);
-      if (resolvedOptions.onCompleteShell) {
-        const og = resolvedOptions.onCompleteShell;
-        resolvedOptions.onCompleteShell = options => {
-          handleShellCompleteRedirect(context, e)();
-          og(options);
-        };
-      } else resolvedOptions.onCompleteShell = handleShellCompleteRedirect(context, e);
-
-			const _stream = renderToStream(() => {
+		if (mode === "sync" || !import.meta.env.START_SSR) {
+			const html = renderToString(() => {
 				(sharedConfig.context as any).event = context;
 				return fn(context);
-			}, resolvedOptions);
-      const stream = _stream as typeof _stream & PromiseLike<string>; // stream has a hidden 'then' method
+			});
+			context.complete = true;
 
-      if (context.response && context.response.headers.get("Location")) {
-        const status = getExpectedRedirectStatus(context.response);
-        return redirect(context.response.headers.get("Location")!, status);
-      }
+			if (context.response && context.response.headers.get("Location")) {
+				const status = getExpectedRedirectStatus(context.response);
+				return redirect(context.response.headers.get("Location")!, status);
+			}
 
-			if (mode === "async") return await stream
+			return html;
+		}
 
-      delete (stream as any).then;
+		if (resolvedOptions.onCompleteAll) {
+			const og = resolvedOptions.onCompleteAll;
+			resolvedOptions.onCompleteAll = options => {
+				handleStreamCompleteRedirect(context)(options);
+				og(options);
+			};
+		} else resolvedOptions.onCompleteAll = handleStreamCompleteRedirect(context);
+		if (resolvedOptions.onCompleteShell) {
+			const og = resolvedOptions.onCompleteShell;
+			resolvedOptions.onCompleteShell = options => {
+				handleShellCompleteRedirect(context, e)();
+				og(options);
+			};
+		} else resolvedOptions.onCompleteShell = handleShellCompleteRedirect(context, e);
 
-      // using TransformStream in dev can cause solid-start-dev-server to crash
-      // when stream is cancelled
-      if((globalThis as any).USING_SOLID_START_DEV_SERVER) return stream
+		const _stream = renderToStream(() => {
+			(sharedConfig.context as any).event = context;
+			return fn(context);
+		}, resolvedOptions);
+		const stream = _stream as typeof _stream & PromiseLike<string>; // stream has a hidden 'then' method
 
-      // returning stream directly breaks cloudflare workers
-      const { writable, readable } = new TransformStream();
-      stream.pipeTo(writable);
-      return readable
-		},
-	});
+		if (context.response && context.response.headers.get("Location")) {
+			const status = getExpectedRedirectStatus(context.response);
+			return redirect(context.response.headers.get("Location")!, status);
+		}
 
-	const app = new H3();
+		if (mode === "async") return await stream
 
-	app.use(
-		defineHandler((e) =>
-			provideRequestEvent(getFetchEvent(e), () => handler(e)),
-		),
-	);
+		delete (stream as any).then;
 
-	return app;
+		// using TransformStream in dev can cause solid-start-dev-server to crash
+		// when stream is cancelled
+		if((globalThis as any).USING_SOLID_START_DEV_SERVER) return stream
+
+		// returning stream directly breaks cloudflare workers
+		const { writable, readable } = new TransformStream();
+		stream.pipeTo(writable);
+		return readable
+	}
 }
 
 export function createHandler(
@@ -169,7 +129,6 @@ export async function createPageEvent(ctx: FetchEvent) {
 		router: {
 			submission: initFromFlash(ctx) as any,
 		},
-		routes: createRoutes(),
 		// prevUrl: prevPath || "",
 		// mutation: mutation,
 		// $type: FETCH_EVENT,

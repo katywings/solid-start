@@ -1,24 +1,18 @@
-import { globSync } from "node:fs";
-import { extname, isAbsolute, join, normalize } from "node:path";
-import { fileURLToPath } from "node:url";
 import { TanStackServerFnPlugin } from "@tanstack/server-functions-plugin";
 import { defu } from "defu";
-import { type PluginOption, type ViteDevServer } from "vite";
+import { globSync } from "node:fs";
+import { extname, join, normalize } from "node:path";
+import { fileURLToPath } from "node:url";
+import { type PluginOption } from "vite";
 import solid, { type Options as SolidOptions } from "vite-plugin-solid";
 
-import { isCssModulesFile } from "../server/collect-styles.ts";
 import {
 	DEFAULT_EXTENSIONS,
 	VIRTUAL_MODULES,
 	VITE_ENVIRONMENTS,
 } from "./constants.ts";
 import { devServer } from "./dev-server.ts";
-import {
-	SolidStartClientFileRouter,
-	SolidStartServerFileRouter,
-} from "./fs-router.ts";
-import { fsRoutes } from "./fs-routes/index.ts";
-import type { BaseFileSystemRouter } from "./fs-routes/router.ts";
+import lazy from "./lazy.ts";
 import { manifest } from "./manifest.ts";
 import { parseIdQuery } from "./utils.ts";
 
@@ -29,9 +23,6 @@ export interface SolidStartOptions {
 	extensions?: string[];
 	middleware?: string;
 }
-
-const absolute = (path: string, root: string) =>
-	path ? (isAbsolute(path) ? path : join(root, path)) : path;
 
 export function solidStart(options?: SolidStartOptions): Array<PluginOption> {
 	const start = defu(options ?? {}, {
@@ -46,7 +37,6 @@ export function solidStart(options?: SolidStartOptions): Array<PluginOption> {
 		extensions: [],
 	});
 	const extensions = [...DEFAULT_EXTENSIONS, ...(start.extensions || [])];
-	const routeDir = join(start.appRoot, start.routeDir);
 	const root = process.cwd();
 	const appEntryPath = globSync(join(root, start.appRoot, "app.{j,t}sx"))[0];
 	if (!appEntryPath) {
@@ -72,20 +62,6 @@ export function solidStart(options?: SolidStartOptions): Array<PluginOption> {
 			},
 			async config(_, env) {
 				const clientInput = [handlers.client];
-				if (env.command === "build") {
-					const clientRouter: BaseFileSystemRouter = (globalThis as any).ROUTERS
-						.client;
-					for (const route of await clientRouter.getRoutes()) {
-						for (const [key, value] of Object.entries(route)) {
-							if (value && key.startsWith("$") && !key.startsWith("$$")) {
-								function toRouteId(route: any) {
-									return `${route.src}?${route.pick.map((p: string) => `pick=${p}`).join("&")}`;
-								}
-								clientInput.push(toRouteId(value));
-							}
-						}
-					}
-				}
 				return {
 					appType: "custom",
 					build: { assetsDir: "_build/assets" },
@@ -158,20 +134,7 @@ export function solidStart(options?: SolidStartOptions): Array<PluginOption> {
 			},
 		},
 		manifest(start),
-		css(),
-		fsRoutes({
-			routers: {
-				client: new SolidStartClientFileRouter({
-					dir: absolute(routeDir, root),
-					extensions,
-				}),
-				ssr: new SolidStartServerFileRouter({
-					dir: absolute(routeDir, root),
-					extensions,
-					dataOnly: !start.ssr,
-				}),
-			},
-		}),
+		lazy(),
 		// Must be placed after fsRoutes, as treeShake will remove the
 		// server fn exports added in by this plugin
 		TanStackServerFnPlugin({
@@ -235,39 +198,4 @@ export function solidStart(options?: SolidStartOptions): Array<PluginOption> {
   		extensions: extensions.map((ext) => `.${ext}`),
   	}),
 	];
-}
-
-function css(): PluginOption {
-	let viteServer!: ViteDevServer;
-	const cssModules: Record<string, any> = {};
-	return {
-		name: "solid-start:css-hmr",
-		configureServer(dev) {
-			viteServer = dev;
-		},
-		async handleHotUpdate({ file, server }) {
-			if (file.endsWith(".css")) {
-				const resp = await server.transformRequest(file);
-				if (!resp) return;
-				const json = resp.code
-					.match(/const __vite__css = .*\n/)?.[0]
-					?.slice("const __vite__css = ".length);
-				if (!json) return;
-				resp.code = JSON.parse(json);
-				viteServer.ws.send({
-					type: "custom",
-					event: "css-update",
-					data: {
-						file,
-						contents: resp.code,
-					},
-				});
-			}
-		},
-		transform(code, id) {
-			if (isCssModulesFile(id)) {
-				cssModules[id] = code;
-			}
-		},
-	};
 }

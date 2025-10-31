@@ -15,4 +15,5 @@ export type {
 export { default as clientOnly } from "./shared/clientOnly.ts";
 export { GET } from "./shared/GET.ts";
 export { HttpStatusCode } from "./shared/HttpStatusCode.ts";
+export { default as lazy } from "./shared/lazy.ts";
 export { getServerFunctionMeta } from "./shared/serverFunction.ts";
