@@ -21,6 +21,7 @@ import { fsRoutes } from "./fs-routes/index.ts";
 import type { BaseFileSystemRouter } from "./fs-routes/router.ts";
 import { manifest } from "./manifest.ts";
 import { parseIdQuery } from "./utils.ts";
+import lazy from "./lazy.ts";
 
 export interface SolidStartOptions {
 	solid?: Partial<SolidOptions>;
@@ -158,6 +159,7 @@ export function solidStart(options?: SolidStartOptions): Array<PluginOption> {
 			},
 		},
 		manifest(start),
+		lazy(),
 		css(),
 		fsRoutes({
 			routers: {
